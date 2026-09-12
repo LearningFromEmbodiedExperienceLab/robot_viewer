@@ -14,6 +14,9 @@ export class VisualizationManager {
         // Display states
         this.showVisual = true;
         this.showCollision = false;
+        // Mirrors Isaac's replace_cylinder_with_capsule option for collision display.
+        // This changes visualization only; the source URDF is never modified.
+        this.replaceCollisionCylindersWithCapsules = false;
         this.showShadow = true;
         this.showEnhancedLighting = true;  // Default: enhanced lighting enabled
     }
@@ -191,6 +194,8 @@ export class VisualizationManager {
                 }
             }
         });
+
+        this.updateCollisionCylinderCapsules();
     }
 
     /**
@@ -363,6 +368,8 @@ export class VisualizationManager {
                 }
             }
         });
+
+        this.updateCollisionCylinderCapsules();
     }
 
     /**
@@ -396,6 +403,64 @@ export class VisualizationManager {
         }
         this.collisionMeshes.forEach(mesh => {
             mesh.visible = show;
+        });
+    }
+
+    /**
+     * Replace primitive cylinder collision meshes with capsules for display.
+     * CapsuleGeometry's `length` is its cylindrical spine length, matching the
+     * URDF cylinder's `length`; the hemispherical ends extend by one radius.
+     */
+    setReplaceCollisionCylindersWithCapsules(enabled) {
+        this.replaceCollisionCylindersWithCapsules = enabled;
+        this.updateCollisionCylinderCapsules();
+    }
+
+    /**
+     * Apply or restore the collision-cylinder visualization replacement.
+     */
+    updateCollisionCylinderCapsules() {
+        this.collisionMeshes.forEach(mesh => {
+            const replacement = mesh.userData.collisionCylinderCapsule;
+
+            if (!this.replaceCollisionCylindersWithCapsules) {
+                if (replacement) {
+                    mesh.geometry.dispose();
+                    mesh.geometry = replacement.geometry;
+                    mesh.scale.copy(replacement.scale);
+                    delete mesh.userData.collisionCylinderCapsule;
+                }
+                return;
+            }
+
+            // Only replace actual circular cylinders. Cones and elliptically
+            // scaled cylinders cannot be represented faithfully by a capsule.
+            if (replacement || mesh.geometry?.type !== 'CylinderGeometry') return;
+
+            const { radiusTop, radiusBottom, height } = mesh.geometry.parameters;
+            const radiusScaleX = Math.abs(mesh.scale.x);
+            const radiusScaleZ = Math.abs(mesh.scale.z);
+            const radius = radiusTop * radiusScaleX;
+            const axialLength = height * Math.abs(mesh.scale.y);
+            const originalScale = mesh.scale.clone();
+            const isCircular = Math.abs(radiusTop - radiusBottom) < 1e-8 &&
+                Math.abs(radiusScaleX - radiusScaleZ) < 1e-8;
+
+            if (!isCircular || radius <= 0 || axialLength <= 0) return;
+
+            mesh.userData.collisionCylinderCapsule = {
+                geometry: mesh.geometry,
+                scale: originalScale
+            };
+            mesh.geometry = new THREE.CapsuleGeometry(radius, axialLength, 8, 30);
+
+            // URDFLoader stores a cylinder's dimensions in the mesh scale.
+            // Bake them into the capsule so its hemispherical caps stay round.
+            mesh.scale.set(
+                Math.sign(originalScale.x) || 1,
+                Math.sign(originalScale.y) || 1,
+                Math.sign(originalScale.z) || 1
+            );
         });
     }
 
@@ -890,4 +955,3 @@ export class VisualizationManager {
         this.hiddenLinks.clear();
     }
 }
-

@@ -10,6 +10,7 @@ export const translations = {
         // 顶部控制栏
         'visual': '视觉',
         'collision': '碰撞',
+        'replaceCollisionCylinders': '圆柱→胶囊',
         'com': '质心',
         'inertia': '惯量',
         'axes': '坐标轴',
@@ -192,6 +193,7 @@ export const translations = {
         // Top control bar
         'visual': 'Visual',
         'collision': 'Collision',
+        'replaceCollisionCylinders': 'Cylinder→Capsule',
         'com': 'COM',
         'inertia': 'Inertia',
         'axes': 'Axes',

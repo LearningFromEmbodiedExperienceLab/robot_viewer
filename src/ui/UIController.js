@@ -15,6 +15,7 @@ export class UIController {
     setupControlPanel() {
         const showVisualBtn = document.getElementById('show-visual');
         const showCollisionBtn = document.getElementById('show-collision');
+        const replaceCollisionCylindersBtn = document.getElementById('replace-collision-cylinders');
         const showComBtn = document.getElementById('show-com');
         const showInertiaBtn = document.getElementById('show-inertia');
         const ignoreLimitsBtn = document.getElementById('ignore-limits');
@@ -46,6 +47,11 @@ export class UIController {
         }
         if (this.sceneManager && showCollisionBtn) {
             this.sceneManager.visualizationManager.showCollision = showCollisionBtn.classList.contains('active');
+        }
+        if (this.sceneManager && replaceCollisionCylindersBtn) {
+            this.sceneManager.visualizationManager.setReplaceCollisionCylindersWithCapsules(
+                replaceCollisionCylindersBtn.classList.contains('active')
+            );
         }
         if (this.sceneManager && showComBtn) {
             this.sceneManager.inertialVisualization.showCOM = showComBtn.classList.contains('active');
@@ -86,6 +92,17 @@ export class UIController {
                         mujocoManager.toggleCollisionDisplay(newState);
                     }
 
+                    this.sceneManager.redraw();
+                    this.sceneManager.render();
+                });
+            });
+        }
+
+        if (replaceCollisionCylindersBtn) {
+            replaceCollisionCylindersBtn.addEventListener('click', () => {
+                toggleButton(replaceCollisionCylindersBtn, (newState) => {
+                    this.sceneManager.visualizationManager
+                        .setReplaceCollisionCylindersWithCapsules(newState);
                     this.sceneManager.redraw();
                     this.sceneManager.render();
                 });
@@ -553,4 +570,3 @@ export class UIController {
         return this.angleUnit;
     }
 }
-
