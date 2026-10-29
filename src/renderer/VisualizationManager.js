@@ -14,8 +14,7 @@ export class VisualizationManager {
         // Display states
         this.showVisual = true;
         this.showCollision = false;
-        // Mirrors Isaac's replace_cylinder_with_capsule option for collision display.
-        // This changes visualization only; the source URDF is never modified.
+        // URDF only: mirrors Isaac's replace_cylinder_with_capsule for collision display.
         this.replaceCollisionCylindersWithCapsules = false;
         this.showShadow = true;
         this.showEnhancedLighting = true;  // Default: enhanced lighting enabled
@@ -41,6 +40,8 @@ export class VisualizationManager {
         // First pass: ensure all materials are properly set up (especially for DAE/STL files loaded asynchronously)
         // This ensures materials have original properties saved AND enhanced lighting applied
         model.threeObject.traverse((child) => {
+            // Viewer helpers (axes, COM, inertia) are not robot geometry
+            if (VisualizationManager.isVisualizationHelper(child)) return;
             if (child.isMesh && child.material) {
                 const materials = Array.isArray(child.material) ? child.material : [child.material];
                 const processedMaterials = [];
@@ -173,6 +174,8 @@ export class VisualizationManager {
 
         // Step 3: Collect all visual meshes (materials already processed in first pass)
         model.threeObject.traverse((child) => {
+            // Viewer helpers (axes, COM, inertia) are not robot geometry
+            if (VisualizationManager.isVisualizationHelper(child)) return;
             if (child.isMesh || child.type === 'Mesh') {
                 // Check if self or parent is a collider
                 let isInCollider = false;
@@ -206,6 +209,8 @@ export class VisualizationManager {
 
         // First pass: Process materials for visual meshes only (skip collision meshes)
         model.threeObject.traverse((child) => {
+            // Viewer helpers (axes, COM, inertia) are not robot geometry
+            if (VisualizationManager.isVisualizationHelper(child)) return;
             if (child.isMesh && child.material) {
                 // Check if this is a collision mesh
                 let isInCollider = false;
@@ -318,6 +323,8 @@ export class VisualizationManager {
 
         // Second pass: Add newly loaded visual meshes or collision meshes
         model.threeObject.traverse((child) => {
+            // Viewer helpers (axes, COM, inertia) are not robot geometry
+            if (VisualizationManager.isVisualizationHelper(child)) return;
 
             // Add newly loaded visual meshes or collision meshes
             if ((child.isMesh || child.type === 'Mesh') && !this.visualMeshes.includes(child) && !this.collisionMeshes.includes(child)) {
@@ -407,17 +414,24 @@ export class VisualizationManager {
     }
 
     /**
-     * Replace primitive cylinder collision meshes with capsules for display.
-     * CapsuleGeometry's `length` is its cylindrical spine length, matching the
-     * URDF cylinder's `length`; the hemispherical ends extend by one radius.
+     * Replace URDF primitive cylinder collision meshes with capsules for display.
      */
     setReplaceCollisionCylindersWithCapsules(enabled) {
         this.replaceCollisionCylindersWithCapsules = enabled;
         this.updateCollisionCylinderCapsules();
     }
 
+    static isUrdfCollisionMesh(mesh) {
+        let node = mesh;
+        while (node) {
+            if (node.isURDFCollider) return true;
+            node = node.parent;
+        }
+        return false;
+    }
+
     /**
-     * Apply or restore the collision-cylinder visualization replacement.
+     * Apply or restore the URDF collision-cylinder visualization replacement.
      */
     updateCollisionCylinderCapsules() {
         this.collisionMeshes.forEach(mesh => {
@@ -433,8 +447,7 @@ export class VisualizationManager {
                 return;
             }
 
-            // Only replace actual circular cylinders. Cones and elliptically
-            // scaled cylinders cannot be represented faithfully by a capsule.
+            if (!VisualizationManager.isUrdfCollisionMesh(mesh)) return;
             if (replacement || mesh.geometry?.type !== 'CylinderGeometry') return;
 
             const { radiusTop, radiusBottom, height } = mesh.geometry.parameters;
@@ -454,8 +467,6 @@ export class VisualizationManager {
             };
             mesh.geometry = new THREE.CapsuleGeometry(radius, axialLength, 8, 30);
 
-            // URDFLoader stores a cylinder's dimensions in the mesh scale.
-            // Bake them into the capsule so its hemispherical caps stay round.
             mesh.scale.set(
                 Math.sign(originalScale.x) || 1,
                 Math.sign(originalScale.y) || 1,
@@ -501,6 +512,8 @@ export class VisualizationManager {
         // This is critical because DAE files may have nested Groups and material arrays
         if (this.sceneManager && this.sceneManager.currentModel && this.sceneManager.currentModel.threeObject) {
             this.sceneManager.currentModel.threeObject.traverse((child) => {
+                // Viewer helpers (axes, COM, inertia) are not robot geometry
+                if (VisualizationManager.isVisualizationHelper(child)) return;
                 if (child.isMesh && child.material && !this.collisionMeshes.includes(child)) {
                     // Handle material arrays (common in DAE files with multiple materials)
                     const materials = Array.isArray(child.material) ? child.material : [child.material];
@@ -888,6 +901,19 @@ export class VisualizationManager {
     }
 
     /**
+     * Check if object belongs to a viewer helper (link axes, joint axes, COM, inertia)
+     * Helpers are parented into the robot tree so they follow joint motion, but they
+     * are not robot geometry. The flag sits on the helper's root group, so walk up.
+     * Any new helper added under the robot tree must set userData.isVisualization.
+     */
+    static isVisualizationHelper(obj) {
+        for (let node = obj; node; node = node.parent) {
+            if (node.userData?.isVisualization) return true;
+        }
+        return false;
+    }
+
+    /**
      * Update visual model transparency
      * When COM, axes, or joint axes are enabled, set model to semi-transparent
      * Note: Inertia visualization does NOT make model transparent
@@ -955,3 +981,4 @@ export class VisualizationManager {
         this.hiddenLinks.clear();
     }
 }
+
