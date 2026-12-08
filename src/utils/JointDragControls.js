@@ -19,7 +19,7 @@ function isURDFJoint(obj) {
  * Traverse upward from clicked mesh to find first URDFLink object
  * Simple and direct, no merge logic
  */
-function findParentLink(hitObject, model) {
+export function findParentLink(hitObject, model) {
     if (!model || !model.threeObject) {
         return null;
     }

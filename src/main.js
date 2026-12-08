@@ -20,6 +20,7 @@ import { PoseController } from './animation/runtime/PoseController.js';
 import { AnimationWorkspace } from './animation/ui/AnimationWorkspace.js';
 import { MobileLayout } from './ui/MobileLayout.js';
 import { ViewGizmo } from './ui/ViewGizmo.js';
+import { findParentLink } from './utils/JointDragControls.js';
 import './ui/mobile-layout.css';
 import './ui/view-gizmo.css';
 
@@ -366,6 +367,7 @@ class App {
 
         // Check if USD WASM model
         if (model?.userData?.isUSDWASM) {
+            this.modelGraphView?.drawModelGraph(null);
             this.sceneManager.viewGizmo.setVisible(false);
             // Hide Three.js canvas, show USD viewer
             const canvas = document.getElementById('canvas');
@@ -536,14 +538,7 @@ class App {
             this.sceneManager.setGroundVisible(false);
 
             // Clear and hide graph
-            if (this.modelGraphView) {
-                const svg = d3.select('#model-graph-svg');
-                svg.selectAll('*:not(defs)').remove();
-                const emptyState = document.getElementById('graph-empty-state');
-                if (emptyState) {
-                    emptyState.classList.remove('hidden');
-                }
-            }
+            this.modelGraphView?.drawModelGraph(null);
             const graphPanel = document.getElementById('model-graph-panel');
             if (graphPanel) graphPanel.style.display = 'none';
 
@@ -609,6 +604,7 @@ class App {
     setupCanvasClickHandler(canvas) {
         let mouseDownPos = null;
         let mouseDownTime = 0;
+        let previousClickLinkId = null;
 
         canvas.addEventListener('mousedown', (event) => {
             if (event.button === 0) {
@@ -625,7 +621,7 @@ class App {
             const distance = Math.sqrt(dx * dx + dy * dy);
             const duration = Date.now() - mouseDownTime;
 
-            if (distance < 5 && duration < 300) {
+            if (distance < 5) {
                 const raycaster = new THREE.Raycaster();
                 const mouse = new THREE.Vector2();
 
@@ -634,24 +630,27 @@ class App {
                 mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
 
                 raycaster.setFromCamera(mouse, this.sceneManager.camera);
-                const intersects = raycaster.intersectObjects(this.sceneManager.scene.children, true);
-
-                const modelIntersects = intersects.filter(intersect => {
-                    const obj = intersect.object;
-                    let current = obj;
-                    while (current) {
-                        const name = current.name || '';
-                        if (name.includes('jointAxis') || name.includes('helper') ||
-                            name.includes('grid') || name.includes('Ground') ||
-                            name === 'groundPlane') {
-                            return false;
-                        }
-                        current = current.parent;
+                const model = this.currentModel;
+                const hits = model?.threeObject ? raycaster.intersectObject(model.threeObject, true) : [];
+                const hit = hits.find(({ object, face }) => {
+                    if (!object.isMesh) return false;
+                    const source = object.__origMaterial || object.material;
+                    const material = Array.isArray(source) ? source[face.materialIndex] : source;
+                    if (!material?.visible || material.opacity === 0) return false;
+                    for (let node = object; node; node = node.parent) {
+                        if (!node.visible || node.isURDFCollider || node.userData.isVisualization) return false;
                     }
-                    return obj.isMesh && obj.visible;
+                    return true;
                 });
 
-                if (modelIntersects.length === 0) {
+                const link = hit && findParentLink(hit.object, model)?.linkData;
+                const linkId = link?.threeObject.id;
+                // MouseEvent.detail uses the system double-click interval.
+                if (event.detail === 2 && link && linkId === previousClickLinkId && !event.ctrlKey && !event.metaKey) {
+                    const panelButton = document.getElementById('toggle-model-tree');
+                    if (!panelButton.classList.contains('active')) panelButton.click();
+                    this.modelGraphView.selectLink(link);
+                } else if (!hit && duration < 300) {
                     this.sceneManager.highlightManager.clearHighlight();
 
                     // Clear selection in graph
@@ -665,6 +664,9 @@ class App {
                         this.measurementController.clearMeasurement();
                     }
                 }
+                previousClickLinkId = linkId;
+            } else {
+                previousClickLinkId = null;
             }
 
             mouseDownPos = null;

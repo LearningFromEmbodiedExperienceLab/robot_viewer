@@ -703,7 +703,9 @@ export class SceneManager {
         };
 
         this.dragControls.onUnhover = (link) => {
-            if (link) {
+            if (this.highlightManager.selectedLink) {
+                this.highlightManager.highlightLink(this.highlightManager.selectedLink, this.currentModel);
+            } else if (link) {
                 this.highlightManager.unhighlightLink(link, this.currentModel);
             }
         };

@@ -7,6 +7,7 @@ export class HighlightManager {
     constructor(sceneManager) {
         this.sceneManager = sceneManager;
         this.currentHighlightedLink = null;
+        this.selectedLink = null;
 
         // Highlight material
         this.highlightMaterial = new THREE.MeshPhongMaterial({
@@ -158,6 +159,7 @@ export class HighlightManager {
                 } else {
                     // For regular visual meshes, use white highlight
                     obj.material = this.highlightMaterial;
+                    this.syncVisualOpacity(obj);
                 }
             }
 
@@ -169,6 +171,24 @@ export class HighlightManager {
 
         // Start traversing from root link
         traverseNonRecursive(linkObject, true);
+    }
+
+    syncVisualOpacity(mesh) {
+        if (mesh.userData.visualOpacity === undefined || !mesh.__origMaterial) return;
+
+        if (mesh.material === this.highlightMaterial) {
+            mesh.__opacityHighlightMaterial = this.highlightMaterial.clone();
+            mesh.material = mesh.__opacityHighlightMaterial;
+        }
+        const highlight = mesh.__opacityHighlightMaterial;
+        if (!highlight) return;
+
+        const opacity = mesh.userData.visualOpacity;
+        if (highlight.transparent !== (opacity < 1)) highlight.needsUpdate = true;
+        highlight.opacity = opacity;
+        highlight.transparent = opacity < 1;
+        highlight.depthWrite = opacity === 1;
+        highlight.visible = opacity > 0;
     }
 
     /**
@@ -209,6 +229,8 @@ export class HighlightManager {
             if (obj.type === 'Mesh' || obj.isMesh) {
                 // Restore material for all meshes (including COM and inertia)
                 if (obj.__origMaterial) {
+                    obj.__opacityHighlightMaterial?.dispose();
+                    delete obj.__opacityHighlightMaterial;
                     obj.material = obj.__origMaterial;
                     delete obj.__origMaterial;
                 }
@@ -426,6 +448,7 @@ export class HighlightManager {
      * Clear all highlights
      */
     clearHighlight() {
+        this.selectedLink = null;
         // Clear link highlight
         if (this.currentHighlightedLink) {
             this.unhighlightLink(this.currentHighlightedLink, this.sceneManager.currentModel);

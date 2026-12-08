@@ -1772,6 +1772,39 @@
             display: none;
         }
 
+        #visual-opacity-controls {
+            max-height: 40%;
+            overflow-y: auto;
+            padding: 8px 12px;
+            border-top: 0.5px solid var(--glass-border);
+            color: var(--text-primary);
+            font-size: 12px;
+        }
+
+        #visual-opacity-controls label {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 4ch;
+            align-items: center;
+            gap: 8px;
+            min-height: 28px;
+        }
+
+        #visual-opacity-controls label span:first-child {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        #visual-opacity-controls input {
+            min-width: 0;
+            accent-color: var(--accent);
+        }
+
+        #visual-opacity-controls label span:last-child {
+            text-align: right;
+            font-variant-numeric: tabular-nums;
+        }
+
         .graph-node {
             cursor: pointer;
             transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
@@ -3082,6 +3115,7 @@
                         <div id="graph-empty-state" class="empty-state" data-i18n="noModel"></div>
                     </div>
                 </div>
+                <div id="visual-opacity-controls" hidden></div>
             </div>
 
             <div id="drop-zone">
@@ -3179,6 +3213,11 @@
         <div class="bottom-help-item">
             <span class="bottom-help-key" data-i18n="clickModel"></span>
             <span data-i18n="controlJoint"></span>
+        </div>
+        <div class="bottom-help-separator"></div>
+        <div class="bottom-help-item">
+            <span class="bottom-help-key" data-i18n="doubleClickModel"></span>
+            <span data-i18n="selectLink"></span>
         </div>
         <div class="bottom-help-separator"></div>
         <div class="bottom-help-item">

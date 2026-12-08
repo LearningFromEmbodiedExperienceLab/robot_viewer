@@ -10,6 +10,7 @@ export class VisualizationManager {
         this.collisionMeshes = [];
         this.colliders = [];
         this.hiddenLinks = new Set();
+        this.visualOpacities = new WeakMap();
 
         // Display states
         this.showVisual = true;
@@ -190,10 +191,7 @@ export class VisualizationManager {
 
                 // Only add non-collider meshes
                 if (!isInCollider) {
-                    child.castShadow = this.showShadow;
-                    child.receiveShadow = this.showShadow;
-                    child.visible = this.showVisual;
-                    this.visualMeshes.push(child);
+                    this.addVisualMesh(child);
                 }
             }
         });
@@ -368,15 +366,84 @@ export class VisualizationManager {
                     this.collisionMeshes.push(child);
                 } else {
                     // This is a visual mesh
-                    child.castShadow = this.showShadow;
-                    child.receiveShadow = this.showShadow;
-                    child.visible = this.showVisual;
-                    this.visualMeshes.push(child);
+                    this.addVisualMesh(child);
                 }
             }
         });
 
         this.updateCollisionCylinderCapsules();
+    }
+
+    addVisualMesh(mesh) {
+        mesh.castShadow = this.showShadow;
+        mesh.receiveShadow = this.showShadow;
+        mesh.visible = this.showVisual;
+        this.visualMeshes.push(mesh);
+
+        for (let object = mesh; object; object = object.parent) {
+            const opacity = this.visualOpacities.get(object);
+            if (opacity !== undefined && mesh.material) {
+                this.applyVisualOpacity(mesh, opacity);
+                this.sceneManager.redraw();
+                break;
+            }
+        }
+    }
+
+    getVisualOpacity(visualObject) {
+        const override = this.visualOpacities.get(visualObject);
+        if (override !== undefined) return override;
+
+        let opacity;
+        visualObject.traverse(mesh => {
+            if (!mesh.isMesh || opacity !== undefined) return;
+            const source = mesh.__origMaterial || mesh.material;
+            const material = Array.isArray(source) ? source.find(Boolean) : source;
+            opacity = material?.userData.originalOpacity ?? material?.opacity;
+        });
+        return opacity ?? 1;
+    }
+
+    setVisualOpacity(visualObject, opacity) {
+        this.visualOpacities.set(visualObject, opacity);
+        visualObject.traverse(mesh => {
+            // Meshes still loading receive the override after their materials are prepared.
+            if (mesh.material && this.visualMeshes.includes(mesh)) this.applyVisualOpacity(mesh, opacity);
+        });
+        this.sceneManager.redraw();
+    }
+
+    applyVisualOpacity(mesh, opacity) {
+        let source = mesh.__origMaterial || mesh.material;
+        if (mesh.userData.visualOpacity === undefined) {
+            const cloneMaterial = material => {
+                if (!material) return material;
+                const clone = material.clone();
+                clone.userData = { ...material.userData };
+                return clone;
+            };
+            source = Array.isArray(source) ? source.map(cloneMaterial) : cloneMaterial(source);
+            if (mesh.__origMaterial) mesh.__origMaterial = source;
+            else mesh.material = source;
+        }
+        mesh.userData.visualOpacity = opacity;
+
+        const materials = Array.isArray(source) ? source : [source];
+        for (const material of materials) {
+            if (!material) continue;
+
+            material.userData.originalTransparent ??= material.transparent;
+            material.userData.originalDepthWrite ??= material.depthWrite;
+            material.userData.originalVisible ??= material.visible;
+
+            const transparent = material.userData.originalTransparent || opacity < 1;
+            if (material.transparent !== transparent) material.needsUpdate = true;
+            material.transparent = transparent;
+            material.opacity = opacity;
+            material.depthWrite = opacity === 1 && material.userData.originalDepthWrite;
+            material.visible = opacity > 0 && material.userData.originalVisible;
+        }
+        this.sceneManager.highlightManager.syncVisualOpacity(mesh);
     }
 
     /**
@@ -940,7 +1007,8 @@ export class VisualizationManager {
      * @param {number} index - Optional index for logging
      */
     static setMeshTransparency(mesh, shouldBeTransparent, index = -1) {
-        if (!mesh.material) {
+        // An explicit opacity takes precedence over the fade used by viewer overlays.
+        if (!mesh.material || mesh.userData.visualOpacity !== undefined) {
             return;
         }
 

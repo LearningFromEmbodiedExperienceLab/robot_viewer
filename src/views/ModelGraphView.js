@@ -22,6 +22,8 @@ export class ModelGraphView {
         const emptyState = document.getElementById('graph-empty-state');
 
         svg.selectAll('*:not(defs)').remove();
+        if (this.sceneManager.highlightManager.selectedLink) this.sceneManager.highlightManager.clearHighlight();
+        this.showVisualOpacityControls();
 
         if (!model || !model.links || model.links.size === 0) {
             emptyState?.classList.remove('hidden');
@@ -365,31 +367,7 @@ export class ModelGraphView {
                     this.measurementController.handleSelection(d.data.data, event.currentTarget, 'link');
                 }
             } else {
-                // Normal click: highlight Link + jump to code
-                if (this.measurementController) {
-                    this.measurementController.clearMeasurement();
-                }
-
-                // Clear all selection states (including style reset)
-                this.clearAllSelections(svg);
-
-                // Select current node
-                d3.select(event.currentTarget).classed('selected', true);
-                d3.select(event.currentTarget).select('.node-border')
-                    .style('stroke', isLightTheme ? 'var(--accent)' : '#4a9eff')
-                    .style('stroke-width', '6');
-                d3.select(event.currentTarget).select('.node-bg')
-                    .style('fill', isLightTheme ? 'rgba(10, 132, 255, 0.15)' : '#3a3a3a');
-
-                if (d.data.data && this.sceneManager) {
-                    this.sceneManager.highlightManager.clearHighlight();
-                    this.sceneManager.highlightManager.highlightLink(d.data.data, this.sceneManager.currentModel);
-                }
-
-                // Jump to link definition in code editor
-                if (this.codeEditorManager && d.data.name) {
-                    this.codeEditorManager.scrollToLink(d.data.name);
-                }
+                this.selectLink(d.data.data);
             }
         });
 
@@ -617,6 +595,84 @@ export class ModelGraphView {
         return node;
     }
 
+    selectLink(link) {
+        const node = this.currentSvg?.selectAll('.nodes .graph-node').filter(d => d.data.data === link);
+        if (!node || node.empty()) return;
+
+        this.measurementController?.clearMeasurement();
+        this.clearAllSelections(this.currentSvg);
+        const isLightTheme = document.documentElement.getAttribute('data-theme') === 'light';
+        node.classed('selected', true);
+        node.select('.node-border')
+            .style('stroke', isLightTheme ? 'var(--accent)' : '#4a9eff')
+            .style('stroke-width', '6');
+        node.select('.node-bg').style('fill', isLightTheme ? 'rgba(10, 132, 255, 0.15)' : '#3a3a3a');
+
+        const highlights = this.sceneManager.highlightManager;
+        highlights.selectedLink = link;
+        highlights.highlightLink(link, this.sceneManager.currentModel);
+        this.showVisualOpacityControls(link);
+        this.codeEditorManager?.scrollToLink(link.name);
+    }
+
+    /**
+     * Show opacity controls for the selected link's individual visuals.
+     */
+    showVisualOpacityControls(link) {
+        const container = document.getElementById('visual-opacity-controls');
+        container.replaceChildren();
+        container.hidden = true;
+        if (!link?.threeObject) return;
+
+        const visuals = link.visuals?.length
+            ? link.visuals.map(visual => visual.threeObject).filter(Boolean)
+            : link.threeObject.children.filter(child => child.isURDFVisual);
+        if (visuals.length === 0) return;
+
+        const graph = this.currentSvg.node();
+        const previousBottom = graph.getBoundingClientRect().bottom;
+        const manager = this.sceneManager.visualizationManager;
+        const title = document.createElement('div');
+        title.textContent = window.i18n.t('visualOpacity');
+        container.appendChild(title);
+
+        visuals.forEach((visual, index) => {
+            const row = document.createElement('label');
+            const name = document.createElement('span');
+            name.textContent = visual.name || `${window.i18n.t('visual')} ${index + 1}`;
+            name.title = name.textContent;
+
+            const slider = document.createElement('input');
+            slider.type = 'range';
+            slider.min = '0';
+            slider.max = '100';
+            slider.value = Math.round(manager.getVisualOpacity(visual) * 100);
+            slider.setAttribute('aria-label', `${title.textContent} · ${name.textContent}`);
+
+            const value = document.createElement('span');
+            value.textContent = `${slider.value}%`;
+            slider.addEventListener('input', () => {
+                value.textContent = `${slider.value}%`;
+                manager.setVisualOpacity(visual, slider.valueAsNumber / 100);
+            });
+
+            row.append(name, slider, value);
+            container.appendChild(row);
+        });
+
+        container.hidden = false;
+        const content = this.currentContainer.node().getBoundingClientRect();
+        const viewport = graph.getBoundingClientRect();
+        if (content.bottom <= previousBottom && content.bottom > viewport.bottom) {
+            if (content.height > viewport.height) {
+                this.fitToView();
+            } else {
+                const offsetY = (viewport.top + viewport.bottom - content.top - content.bottom) / 2;
+                this.currentSvg.call(this.currentZoom.translateBy, 0, offsetY / d3.zoomTransform(graph).k);
+            }
+        }
+    }
+
     /**
      * Setup document-level click handler (for clicks outside panel)
      */
@@ -646,9 +702,10 @@ export class ModelGraphView {
             const isNode = target.closest('.graph-node');
             const isJoint = target.closest('.graph-joint-group');
             const isHeader = target.closest('.floating-panel-header');
+            const isOpacityControls = target.closest('#visual-opacity-controls');
 
             // If not clicking node or joint, clear selection and measurement
-            if (!isNode && !isJoint && !isHeader) {
+            if (!isNode && !isJoint && !isHeader && !isOpacityControls) {
                 const svg = d3.select('#model-graph-svg');
 
                 // Clear all selection states (including style reset)
@@ -675,6 +732,9 @@ export class ModelGraphView {
      * Clear all selection states (unified handling, ensure styles are correctly reset)
      */
     clearAllSelections(svg) {
+        if (this.sceneManager.highlightManager.selectedLink) this.sceneManager.highlightManager.clearHighlight();
+        this.showVisualOpacityControls();
+
         // Get current theme
         const currentTheme = document.documentElement.getAttribute('data-theme') || 'dark';
         const isLightTheme = currentTheme === 'light';
